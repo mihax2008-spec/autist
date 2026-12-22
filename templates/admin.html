@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Панель управления — Тату-салон «Чёрная Линия»</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div style="max-width: 1400px; margin: 0 auto; padding: 20px;">
+        <!-- Шапка админки -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+            <h1>🔒 Панель Управления Салоном</h1>
+            <div>
+                <a href="/analytics" style="color: #c084fc; text-decoration: none; margin-right: 20px; font-weight: 600;">📊 Аналитика</a>
+                <a href="/" style="color: var(--text-muted); text-decoration: none; margin-right: 20px; font-weight: 600;">← На главную</a>
+                <a href="/logout" style="color: #ef4444; text-decoration: none; font-weight: 600;">Выйти</a>
+            </div>
+        </div>
+
+        <!-- Таблица всех записей -->
+        <div class="table-container" style="margin-bottom: 40px;">
+            <h3 style="padding: 20px 20px 0 20px; margin-bottom: 10px;">Все записи салона</h3>
+            <p style="padding: 0 20px; color: var(--text-muted); font-size: 13px; margin-bottom: 15px;">💡 Кликните на строку с записью, чтобы открыть карточку клиента ниже.</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Номер</th>
+                        <th>Клиент</th>
+                        <th>Мастер</th>
+                        <th>Услуга</th>
+                        <th>Дата</th>
+                        <th>Время</th>
+                        <th>Оплата</th>
+                        <th>Сумма</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr class="booking-row" style="cursor: pointer;"
+                        data-id="{{ row.id }}"
+                        data-client="{{ row.client_name }}"
+                        data-master="{{ row.master_name }}"
+                        data-service="{{ row.service_name }}"
+                        data-date="{{ row.session_date }}"
+                        data-time="{{ row.session_time }}"
+                        data-pay="{{ row.payment }}"
+                        data-price="{{ row.total_price }}">
+                        <td><b>#{{ row.id }}</b></td>
+                        <td style="color: #fff; font-weight: 600;">{{ row.client_name }}</td>
+                        <td>{{ row.master_name }}</td>
+                        <td>{{ row.service_name }}</td>
+                        <td>{{ row.session_date }}</td>
+                        <td>{{ row.session_time }}</td>
+                        <td>{{ row.payment }}</td>
+                        <td style="color: #34d399; font-weight: 700;">{{ row.total_price }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Карточка выбранной записи -->
+        <div class="form-box">
+            <h3>📋 Карточка клиента по выбранной записи</h3>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; text-align: left;">
+                <div>
+                    <label>Номер записи</label>
+                    <div id="card-id" class="card-value">-</div>
+                </div>
+                <div>
+                    <label>Клиент</label>
+                    <div id="card-client" class="card-value">-</div>
+                </div>
+                <div>
+                    <label>Мастер</label>
+                    <div id="card-master" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Услуга / эскиз</label>
+                    <div id="card-service" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Дата сеанса</label>
+                    <div id="card-date" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Время</label>
+                    <div id="card-time" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Способ оплаты</label>
+                    <div id="card-pay" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Итоговая сумма из СУБД</label>
+                    <div id="card-price" class="card-value-price">-</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Заполнение карточки клиента по клику на строку таблицы
+        document.querySelectorAll('.booking-row').forEach(row => {
+            row.addEventListener('click', function() {
+                document.getElementById('card-id').innerText = '#' + this.dataset.id;
+                document.getElementById('card-client').innerText = this.dataset.client;
+                document.getElementById('card-master').innerText = this.dataset.master;
+                document.getElementById('card-service').innerText = this.dataset.service;
+                document.getElementById('card-date').innerText = this.dataset.date;
+                document.getElementById('card-time').innerText = this.dataset.time;
+                document.getElementById('card-pay').innerText = this.dataset.pay;
+                document.getElementById('card-price').innerText = this.dataset.price;
+            });
+        });
+    </script>
+</body>
+</html>

@@ -15,6 +15,7 @@
 """
 import os
 import pyodbc
+from werkzeug.security import generate_password_hash, check_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "ТатуСалон.mdb")
@@ -131,20 +132,44 @@ def get_client_bookings(client_id):
 
 
 def authenticate_client(email, password):
-    """Проверка учётных данных клиента. Возвращает (код, ФИО) или None."""
-    row = _fetch("SELECT [КодКлиента], [ФИО] FROM [Клиент] "
-                 "WHERE [Почта] = ? AND [Пароль] = ?",
-                 (str(email), str(password)), one=True)
-    return (int(row[0]), str(row[1])) if row else None
+    """
+    Проверка учётных данных клиента. Возвращает (код, ФИО) или None.
+
+    Пароль в базе хранится НЕ в открытом виде, а как хеш (werkzeug,
+    pbkdf2/scrypt с индивидуальной солью). Поэтому сравнение идёт не в SQL
+    («WHERE Пароль = ?»), а средствами check_password_hash — так утечка
+    таблицы не раскрывает пароли пользователей.
+    """
+    row = _fetch("SELECT [КодКлиента], [ФИО], [Пароль] FROM [Клиент] "
+                 "WHERE [Почта] = ?", (str(email),), one=True)
+    if not row:
+        return None
+    if not check_password_hash(str(row[2] or ''), str(password)):
+        return None
+    return (int(row[0]), str(row[1]))
 
 
 def register_client(fio, email, password, phone, birthday):
-    """Добавить нового клиента (INSERT с параметрами)."""
+    """
+    Добавить нового клиента (INSERT с параметрами).
+
+    Пароль сохраняется как хеш (generate_password_hash) — открытый текст
+    в базу не попадает. Перед вставкой значения проверяются (валидация
+    на уровне приложения, т.к. Access не поддерживает CHECK в SQL).
+    """
+    if not fio or not email or not password:
+        raise ValueError("ФИО, почта и пароль обязательны")
+    email = str(email).strip()
+    if '@' not in email:
+        raise ValueError("Некорректный адрес почты")
+
+    password_hash = generate_password_hash(str(password))
+
     conn = _connect()
     cur = conn.cursor()
     cur.execute("INSERT INTO [Клиент] ([ФИО], [Почта], [Пароль], [Телефон], "
                 "[ДатаРождения]) VALUES (?, ?, ?, ?, ?)",
-                (str(fio), str(email), str(password), str(phone), birthday))
+                (str(fio), email, password_hash, str(phone), birthday))
     conn.commit()
     cur.close()
     conn.close()
@@ -152,7 +177,17 @@ def register_client(fio, email, password, phone, birthday):
 
 def create_booking(client_id, master_id, service_id, session_date, session_time,
                    total_sum, pay_method):
-    """Создать запись на сеанс (INSERT с параметрами)."""
+    """
+    Создать запись на сеанс (INSERT с параметрами).
+
+    Перед вставкой значения проверяются (аналог CHECK-ограничений, т.к.
+    Access не поддерживает CHECK в SQL): цена услуги > 0, дата сеанса задана.
+    """
+    if session_date is None:
+        raise ValueError("Дата сеанса обязательна")
+    if total_sum is None or float(total_sum) <= 0:
+        raise ValueError("Стоимость услуги должна быть больше нуля")
+
     conn = _connect()
     cur = conn.cursor()
     cur.execute("""
@@ -165,6 +200,42 @@ def create_booking(client_id, master_id, service_id, session_date, session_time,
     conn.commit()
     cur.close()
     conn.close()
+
+
+def cancel_booking(booking_id):
+    """
+    Отменить запись: удалить её из журнала в ОДНОЙ транзакции.
+
+    Обратное действие к create_booking. Склада у салона нет, поэтому
+    возвращать нечего — операция сводится к удалению строки. Всё выполняется
+    в одной транзакции: при ошибке — rollback (запись останется нетронутой).
+    """
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM [Запись] WHERE [НомерЗаписи] = ?", (int(booking_id),))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_schema_version():
+    """
+    Версия схемы из служебной таблицы _SchemaInfo.
+
+    Версия — «паспорт» базы: показывает, к какой ревизии относится структура.
+    Служит основой миграций (обновление с версии N до N+1).
+    """
+    try:
+        row = _fetch("SELECT TOP 1 [Версия], [ДатаСоздания] FROM [_SchemaInfo]", one=True)
+        if row:
+            return {"version": str(row[0]), "created": str(row[1])}
+    except Exception:
+        pass
+    return {"version": "не задана", "created": ""}
 
 
 # ---------------------------------------------------------------------------

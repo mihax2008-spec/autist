@@ -1,34 +1,46 @@
 # -*- coding: utf-8 -*-
 """
-Создание базы данных Access для сайта тату-салона «Чёрная Линия».
+Сборка базы Microsoft Access для тату-салона «Чёрная Линия».
 
 Запуск:  python create_db.py
 Результат: файл ТатуСалон.mdb рядом со скриптом.
+
+Демо-пароль клиентов генерируется случайно и печатается в консоль; в
+репозитории хранится только его хеш.
 """
 import os
+import secrets
+import string
 import sys
 
-# Подключаем общий генератор баз (лежит на уровень выше, в sites\)
+# Общий генератор Access-баз лежит на уровень выше (sites\)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db_builder import (
     build_database, write_schema_version, dump_schema,
     counter, text, integer, currency, datetime_,
 )
+from werkzeug.security import generate_password_hash
 
-# Путь к создаваемому файлу базы — рядом с приложением
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "ТатуСалон.mdb")
 
-# Демонстрационный пароль клиентов. В базе хранится ТОЛЬКО его хеш
-# (werkzeug, pbkdf2/scrypt + соль) — открытого текста в таблице нет.
-from werkzeug.security import generate_password_hash
-DEMO_PASSWORD_HASH = generate_password_hash("222")
+
+def random_password(n=10):
+    """Случайный демо-пароль."""
+    alphabet = string.ascii_letters + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(n))
 
 
-# Описание таблиц предметной области «Тату-салон»
+# Генерируются заново при каждом создании базы; в базе лежит только хеш.
+CLIENT_PASSWORD = random_password()
+ADMIN_PASSWORD = random_password()
+CLIENT_HASH = generate_password_hash(CLIENT_PASSWORD)
+
+
+# Описание таблиц тату-салона
 TABLES = [
-    # ---- Клиенты салона ----
+    # Клиенты
     {
         "name": "Клиент",
         "columns": [
@@ -40,31 +52,30 @@ TABLES = [
             datetime_("ДатаРождения"),
         ],
         "primary_key": "КодКлиента",
-        # UNIQUE-индекс: почта клиента не должна повторяться
-        # (аналог UNIQUE-ограничения; Access не даёт его в CREATE TABLE).
+        # Почта не повторяется — Access не даёт UNIQUE прямо в CREATE TABLE
         "indexes": [
             {"columns": ["Почта"], "unique": True, "name": "uq_pochta"},
         ],
         "rows": [
-            ("Тимофеев Демьян Маркович", "wizi-banike39@mail.ru", DEMO_PASSWORD_HASH,
+            ("Тимофеев Демьян Маркович", "wizi-banike39@mail.ru", CLIENT_HASH,
              "+7 (912) 341-22-10", "1996-05-14 00:00:00"),
-            ("Зайцев Матвей Савельевич", "goc-ubapayu23@mail.ru", DEMO_PASSWORD_HASH,
+            ("Зайцев Матвей Савельевич", "goc-ubapayu23@mail.ru", CLIENT_HASH,
              "+7 (923) 118-90-77", "1999-11-03 00:00:00"),
-            ("Чумакова Ева Александровна", "kibite_wobe20@mail.ru", DEMO_PASSWORD_HASH,
+            ("Чумакова Ева Александровна", "kibite_wobe20@mail.ru", CLIENT_HASH,
              "+7 (905) 774-31-55", "2001-02-27 00:00:00"),
-            ("Абрамов Максим Максимович", "papifet-uya95@mail.ru", DEMO_PASSWORD_HASH,
+            ("Абрамов Максим Максимович", "papifet-uya95@mail.ru", CLIENT_HASH,
              "+7 (916) 502-66-84", "1994-09-18 00:00:00"),
-            ("Орлов Егор Иванович", "jecet_ejihu55@mail.ru", DEMO_PASSWORD_HASH,
+            ("Орлов Егор Иванович", "jecet_ejihu55@mail.ru", CLIENT_HASH,
              "+7 (964) 887-12-39", "1997-12-01 00:00:00"),
-            ("Ершов Семён Маркович", "caluzo-buhu86@mail.ru", DEMO_PASSWORD_HASH,
+            ("Ершов Семён Маркович", "caluzo-buhu86@mail.ru", CLIENT_HASH,
              "+7 (999) 233-45-61", "2000-03-09 00:00:00"),
-            ("Егорова Валерия Львовна", "hive-koyago7@mail.ru", DEMO_PASSWORD_HASH,
+            ("Егорова Валерия Львовна", "hive-koyago7@mail.ru", CLIENT_HASH,
              "+7 (926) 401-78-23", "1998-06-25 00:00:00"),
-            ("Харитонов Георгий Кириллович", "lapavas_uta91@mail.ru", DEMO_PASSWORD_HASH,
+            ("Харитонов Георгий Кириллович", "lapavas_uta91@mail.ru", CLIENT_HASH,
              "+7 (903) 665-90-14", "1995-08-30 00:00:00"),
         ],
     },
-    # ---- Мастера (тату-артисты) ----
+    # Мастера
     {
         "name": "Мастер",
         "columns": [
@@ -76,7 +87,7 @@ TABLES = [
             integer("СтажЛет"),
         ],
         "primary_key": "КодМастера",
-        # Индекс по специализации — ускоряет фильтрацию мастеров по стилю.
+        # Индекс по специализации — поиск мастеров по стилю.
         "indexes": [
             {"columns": ["Специализация"], "name": "ix_master_spec"},
         ],
@@ -93,7 +104,7 @@ TABLES = [
              "+7 (997) 245-90-14", "10:00-20:00", 7),
         ],
     },
-    # ---- Каталог услуг (эскизы/зоны нанесения) ----
+    # Каталог услуг
     {
         "name": "Услуга",
         "columns": [
@@ -105,7 +116,8 @@ TABLES = [
             integer("ДлительностьМинут"),
         ],
         "primary_key": "КодУслуги",
-        # Индекс по названию услуги — ускоряет сортировку и поиск в каталоге.
+        # Название используется в сортировке каталога.
+        # Цена > 0 и ДлительностьМинут > 0 проверяются в коде (в Access нет CHECK).
         "indexes": [
             {"columns": ["Название"], "name": "ix_service_name"},
         ],
@@ -126,7 +138,7 @@ TABLES = [
              "Цветная", 28000.0, 300),
         ],
     },
-    # ---- Записи клиентов на сеанс ----
+    # Записи на сеанс
     {
         "name": "Запись",
         "columns": [
@@ -141,13 +153,14 @@ TABLES = [
             text("СтатусЗаписи"),
         ],
         "primary_key": "НомерЗаписи",
-        # Реальные FK-связи: запись ссылается на клиента, мастера и услугу
+        # Реальные FK: запись ссылается на клиента, мастера и услугу
         "foreign_keys": [
             {"column": "КодКлиента", "ref_table": "Клиент", "ref_column": "КодКлиента"},
             {"column": "КодМастера", "ref_table": "Мастер", "ref_column": "КодМастера"},
             {"column": "КодУслуги", "ref_table": "Услуга", "ref_column": "КодУслуги"},
         ],
-        # Индексы по FK-полям и дате сеанса — ускоряют JOIN и фильтрацию.
+        # Индексы по FK и дате — ускоряют JOIN и фильтры. СуммаОплаты >= 0
+        # проверяется в коде.
         "indexes": [
             {"columns": ["КодКлиента"], "name": "ix_zapis_client"},
             {"columns": ["КодМастера"], "name": "ix_zapis_master"},
@@ -172,8 +185,23 @@ TABLES = [
 
 if __name__ == "__main__":
     build_database(DB_PATH, TABLES)
-    # Фиксируем версию схемы в служебной таблице _SchemaInfo
     write_schema_version(DB_PATH)
-    # Снимок схемы (таблицы, колонки, индексы, число строк) — вместо EXPLAIN
+    # Снимок схемы (таблицы, колонки, индексы, число строк)
     dump_schema(DB_PATH, os.path.join(BASE_DIR, "schema_report.txt"))
+
     print("База создана:", DB_PATH)
+    print("-" * 50)
+    print("ДЕМО-ДОСТУПЫ (сохраните, больше не покажутся):")
+    print("  Клиент : wizi-banike39@mail.ru /", CLIENT_PASSWORD)
+    print("  Админ  : admin@blackline.ru   /", ADMIN_PASSWORD)
+    print("-" * 50)
+
+    # Локальный .env (не коммитится)
+    env_path = os.path.join(BASE_DIR, ".env")
+    with open(env_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Локальная конфигурация (не коммитится). Сгенерировано create_db.py\n")
+        f.write("SECRET_KEY=" + secrets.token_hex(16) + "\n")
+        f.write("ADMIN_EMAIL=admin@blackline.ru\n")
+        f.write("ADMIN_PASSWORD=" + ADMIN_PASSWORD + "\n")
+        f.write("DB_PATH=ТатуСалон.mdb\n")
+    print("Конфигурация записана в .env (не коммитится)")

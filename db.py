@@ -2,24 +2,20 @@
 """
 Слой доступа к данным тату-салона «Чёрная Линия».
 
-Здесь собраны ВСЕ SQL-запросы приложения к СУБД Microsoft Access:
-  - простые параметризованные выборки;
-  - многотабличные соединения (INNER/LEFT JOIN);
-  - агрегаты (SUM, COUNT, AVG, MIN, MAX);
-  - группировки (GROUP BY ... HAVING);
-  - подзапросы и коррелированные подзапросы;
-  - топ-N выборки (ORDER BY ... LIMIT).
-
-Приложение (app.py) не содержит SQL — оно вызывает функции этого модуля.
-Это разделяет «что хранится» (БД) и «как показывается» (шаблоны).
+Весь SQL приложения живёт тут: выборки справочников, журнал записей,
+отчёты для аналитики. Плюс транзакции, хеширование паролей и кэш сводки.
+app.py только вызывает функции отсюда.
 """
 import os
+
 import pyodbc
 from werkzeug.security import generate_password_hash, check_password_hash
 
+import config
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "ТатуСалон.mdb")
-# Строка подключения к Access через ODBC-драйвер
+# Путь к базе приходит из config (.env)
+DB_PATH = config.DB_PATH
 CONN_STR = f"Driver={{Microsoft Access Driver (*.mdb, *.accdb)}};DBQ={DB_PATH};"
 
 
@@ -29,7 +25,7 @@ def _connect():
 
 
 def _fetch(sql, params=(), one=False):
-    """Выполнить SELECT и вернуть список строк (или одну строку)."""
+    """Выполнить SELECT: список строк или одну строку при one=True."""
     conn = _connect()
     cur = conn.cursor()
     cur.execute(sql, params)
@@ -39,18 +35,16 @@ def _fetch(sql, params=(), one=False):
     return (rows[0] if rows else None) if one else rows
 
 
-# ---------------------------------------------------------------------------
-# Базовые выборки справочников
-# ---------------------------------------------------------------------------
+# --- Справочники ---
 
 def get_service_prices():
-    """Цены услуг: словарь {код услуги: цена}. Простая выборка."""
+    """Словарь {код услуги: цена}."""
     rows = _fetch("SELECT [КодУслуги], [Цена] FROM [Услуга]")
     return {int(r[0]): float(r[1]) for r in rows if r is not None}
 
 
 def get_services():
-    """Каталог услуг с ценами (для витрины и формы записи)."""
+    """Каталог услуг для витрины и формы записи."""
     rows = _fetch("SELECT [КодУслуги], [Название], [Категория], [Цена], "
                   "[ДлительностьМинут] FROM [Услуга] ORDER BY [КодУслуги]")
     return [{"code": int(r[0]), "name": str(r[1]), "category": str(r[2]),
@@ -58,23 +52,16 @@ def get_services():
 
 
 def get_masters():
-    """Список мастеров (для формы записи)."""
+    """Мастера для формы записи."""
     rows = _fetch("SELECT [КодМастера], [ФИО], [Специализация] FROM [Мастер] "
                   "ORDER BY [КодМастера]")
     return [{"code": int(r[0]), "name": str(r[1]), "spec": str(r[2])} for r in rows]
 
 
-# ---------------------------------------------------------------------------
-# Сложные выборки: журнал записей с соединением таблиц
-# ---------------------------------------------------------------------------
+# --- Журнал записей ---
 
 def get_all_bookings():
-    """
-    Журнал всех записей салона.
-
-    Демонстрирует INNER JOIN трёх таблиц (Клиент, Мастер, Услуга) —
-    коды заменяются понятными именами прямо в СУБД.
-    """
+    """Журнал записей: JOIN трёх таблиц, коды заменяются именами."""
     sql = """
         SELECT z.[НомерЗаписи], k.[ФИО], m.[ФИО], u.[Название], u.[ДлительностьМинут],
                z.[ДатаСеанса], z.[ВремяСеанса], z.[СпособОплаты], z.[СуммаОплаты],
@@ -101,14 +88,14 @@ def get_all_bookings():
 
 
 def get_client_id_by_email(email):
-    """Найти код клиента по почте. Параметризованный запрос (? — защита от инъекций)."""
+    """Код клиента по почте (или None)."""
     row = _fetch("SELECT [КодКлиента] FROM [Клиент] WHERE [Почта] = ?",
                  (str(email),), one=True)
     return int(row[0]) if row and row[0] is not None else None
 
 
 def get_client_bookings(client_id):
-    """Записи конкретного клиента (JOIN + фильтр по параметру)."""
+    """Записи одного клиента."""
     sql = """
         SELECT z.[НомерЗаписи], u.[Название], u.[ДлительностьМинут], m.[ФИО],
                z.[ДатаСеанса], z.[ВремяСеанса], z.[СуммаОплаты], z.[СтатусЗаписи]
@@ -133,12 +120,10 @@ def get_client_bookings(client_id):
 
 def authenticate_client(email, password):
     """
-    Проверка учётных данных клиента. Возвращает (код, ФИО) или None.
+    Проверка входа клиента. Возвращает (код, ФИО) или None.
 
-    Пароль в базе хранится НЕ в открытом виде, а как хеш (werkzeug,
-    pbkdf2/scrypt с индивидуальной солью). Поэтому сравнение идёт не в SQL
-    («WHERE Пароль = ?»), а средствами check_password_hash — так утечка
-    таблицы не раскрывает пароли пользователей.
+    Пароль в базе лежит хешем (werkzeug), поэтому сравнение идёт через
+    check_password_hash, а не в SQL.
     """
     row = _fetch("SELECT [КодКлиента], [ФИО], [Пароль] FROM [Клиент] "
                  "WHERE [Почта] = ?", (str(email),), one=True)
@@ -150,13 +135,7 @@ def authenticate_client(email, password):
 
 
 def register_client(fio, email, password, phone, birthday):
-    """
-    Добавить нового клиента (INSERT с параметрами).
-
-    Пароль сохраняется как хеш (generate_password_hash) — открытый текст
-    в базу не попадает. Перед вставкой значения проверяются (валидация
-    на уровне приложения, т.к. Access не поддерживает CHECK в SQL).
-    """
+    """Новый клиент. Пароль пишется хешем, почту защищает UNIQUE-индекс."""
     if not fio or not email or not password:
         raise ValueError("ФИО, почта и пароль обязательны")
     email = str(email).strip()
@@ -177,39 +156,32 @@ def register_client(fio, email, password, phone, birthday):
 
 def create_booking(client_id, master_id, service_id, session_date, session_time,
                    total_sum, pay_method):
-    """
-    Создать запись на сеанс (INSERT с параметрами).
-
-    Перед вставкой значения проверяются (аналог CHECK-ограничений, т.к.
-    Access не поддерживает CHECK в SQL): цена услуги > 0, дата сеанса задана.
-    """
+    """Оформить запись. Вставка в транзакции, при ошибке — rollback."""
     if session_date is None:
         raise ValueError("Дата сеанса обязательна")
     if total_sum is None or float(total_sum) <= 0:
         raise ValueError("Стоимость услуги должна быть больше нуля")
 
     conn = _connect()
-    cur = conn.cursor()
-    cur.execute("""
-        INSERT INTO [Запись]
-        ([КодКлиента], [КодМастера], [КодУслуги], [ДатаСеанса], [ВремяСеанса],
-         [СуммаОплаты], [СпособОплаты], [СтатусЗаписи])
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    """, (int(client_id), int(master_id), int(service_id), session_date,
-          str(session_time), float(total_sum), str(pay_method), 'Подтверждено'))
-    conn.commit()
-    cur.close()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO [Запись]
+            ([КодКлиента], [КодМастера], [КодУслуги], [ДатаСеанса], [ВремяСеанса],
+             [СуммаОплаты], [СпособОплаты], [СтатусЗаписи])
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (int(client_id), int(master_id), int(service_id), session_date,
+              str(session_time), float(total_sum), str(pay_method), 'Подтверждено'))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def cancel_booking(booking_id):
-    """
-    Отменить запись: удалить её из журнала в ОДНОЙ транзакции.
-
-    Обратное действие к create_booking. Склада у салона нет, поэтому
-    возвращать нечего — операция сводится к удалению строки. Всё выполняется
-    в одной транзакции: при ошибке — rollback (запись останется нетронутой).
-    """
+    """Отменить запись (удаление строки в транзакции)."""
     conn = _connect()
     try:
         cur = conn.cursor()
@@ -223,12 +195,7 @@ def cancel_booking(booking_id):
 
 
 def get_schema_version():
-    """
-    Версия схемы из служебной таблицы _SchemaInfo.
-
-    Версия — «паспорт» базы: показывает, к какой ревизии относится структура.
-    Служит основой миграций (обновление с версии N до N+1).
-    """
+    """Версия схемы из таблицы _SchemaInfo."""
     try:
         row = _fetch("SELECT TOP 1 [Версия], [ДатаСоздания] FROM [_SchemaInfo]", one=True)
         if row:
@@ -238,16 +205,10 @@ def get_schema_version():
     return {"version": "не задана", "created": ""}
 
 
-# ---------------------------------------------------------------------------
-# АНАЛИТИКА: агрегаты, группировки, подзапросы
-# ---------------------------------------------------------------------------
+# --- Аналитика: агрегаты, группировки, подзапросы ---
 
 def analytics_summary():
-    """
-    Общие показатели салона одним запросом с агрегатными функциями:
-    количество записей, общая выручка, средний чек, минимальная и
-    максимальная сумма записи.
-    """
+    """Сводка: число записей, выручка, средний/мин/макс чек."""
     row = _fetch("""
         SELECT COUNT(*), SUM([СуммаОплаты]), AVG([СуммаОплаты]),
                MIN([СуммаОплаты]), MAX([СуммаОплаты])
@@ -263,11 +224,7 @@ def analytics_summary():
 
 
 def analytics_by_master():
-    """
-    Выручка и число сеансов по каждому мастеру.
-
-    Демонстрирует LEFT JOIN (мастер без записей тоже попадёт) + GROUP BY.
-    """
+    """Выручка и число сеансов по мастерам (LEFT JOIN + GROUP BY)."""
     sql = """
         SELECT m.[ФИО], COUNT(z.[НомерЗаписи]) AS [Сеансов],
                SUM(z.[СуммаОплаты]) AS [Выручка]
@@ -282,11 +239,7 @@ def analytics_by_master():
 
 
 def analytics_top_services(limit=5):
-    """
-    ТОП услуг по выручке.
-
-    GROUP BY по услуге + ORDER BY + LIMIT (в Access — TOP N в SELECT).
-    """
+    """ТОП услуг по выручке."""
     sql = f"""
         SELECT TOP {int(limit)} u.[Название], COUNT(z.[НомерЗаписи]) AS [Колво],
                SUM(z.[СуммаОплаты]) AS [Выручка]
@@ -301,11 +254,7 @@ def analytics_top_services(limit=5):
 
 
 def analytics_by_category():
-    """
-    Выручка по категориям услуг.
-
-    GROUP BY по категории + HAVING (оставляем категории с выручкой больше 0).
-    """
+    """Выручка по категориям (GROUP BY + HAVING)."""
     sql = """
         SELECT u.[Категория], COUNT(z.[НомерЗаписи]) AS [Колво],
                SUM(z.[СуммаОплаты]) AS [Выручка]
@@ -321,12 +270,7 @@ def analytics_by_category():
 
 
 def analytics_top_clients(limit=5):
-    """
-    Самые активные клиенты по сумме заказов.
-
-    GROUP BY по клиенту + подзапрос для фильтрации «средних» клиентов
-    (выручка выше средней по всем записям).
-    """
+    """Самые активные клиенты по сумме (GROUP BY + TOP N)."""
     sql = f"""
         SELECT TOP {int(limit)} k.[ФИО], COUNT(z.[НомерЗаписи]) AS [Колво],
                SUM(z.[СуммаОплаты]) AS [Сумма]
@@ -341,11 +285,7 @@ def analytics_top_clients(limit=5):
 
 
 def analytics_payment_methods():
-    """
-    Распределение записей по способам оплаты.
-
-    GROUP BY по строковому полю + COUNT + SUM.
-    """
+    """Распределение записей по способам оплаты."""
     sql = """
         SELECT [СпособОплаты], COUNT(*) AS [Колво], SUM([СуммаОплаты]) AS [Сумма]
         FROM [Запись]
@@ -357,17 +297,39 @@ def analytics_payment_methods():
              "total": float(r[2] or 0)} for r in rows]
 
 
-# ---------------------------------------------------------------------------
-# КЭШ АНАЛИТИКИ (замена materialized view)
-# ---------------------------------------------------------------------------
+def analytics_top_clients_above_avg(limit=5):
+    """Клиенты с суммой выше среднего чека (подзапрос в HAVING)."""
+    sql = f"""
+        SELECT TOP {int(limit)} k.[ФИО] AS [client], COUNT(z.[НомерЗаписи]) AS [cnt],
+               SUM(z.[СуммаОплаты]) AS [total]
+        FROM [Клиент] k
+        INNER JOIN [Запись] z ON k.[КодКлиента] = z.[КодКлиента]
+        GROUP BY k.[ФИО]
+        HAVING SUM(z.[СуммаОплаты]) > (SELECT AVG([СуммаОплаты]) FROM [Запись])
+        ORDER BY SUM(z.[СуммаОплаты]) DESC
+    """
+    return _fetch(sql)
+
+
+def check_booking_integrity():
+    """Записи, где сумма расходится с ценой услуги (в норме — пусто)."""
+    return _fetch("""
+        SELECT z.[НомерЗаписи] AS [id], z.[СуммаОплаты] AS [booking_sum],
+               (SELECT u.[Цена] FROM [Услуга] u
+                WHERE u.[КодУслуги] = z.[КодУслуги]) AS [service_price]
+        FROM [Запись] z
+        WHERE z.[СуммаОплаты] <> (SELECT u.[Цена] FROM [Услуга] u
+                                  WHERE u.[КодУслуги] = z.[КодУслуги])
+    """)
+
+
+# --- Кэш аналитики (замена materialized view) ---
 
 def _ensure_cache_table():
-    """
-    Создать служебную таблицу кэша агрегатов, если её ещё нет.
+    """Создать таблицу кэша _AnalyticsCache, если её ещё нет.
 
-    В Access нет MATERIALIZED VIEW, поэтому роль материализованного
-    представления играет обычная таблица _AnalyticsCache: в неё один раз
-    пишется сводка, а отчёты читают готовые числа — без полного скана.
+    В Access нет MATERIALIZED VIEW, поэтому сводка хранится в обычной
+    таблице: один раз пересчитали — отчёты читают готовые числа.
     """
     conn = _connect()
     cur = conn.cursor()
@@ -388,19 +350,14 @@ def _ensure_cache_table():
 
 
 def refresh_analytics_cache():
-    """
-    Пересчитать сводку и записать её в кэш (аналог REFRESH MATERIALIZED VIEW).
-
-    Тяжёлый агрегатный запрос выполняется один раз, результат кладётся
-    в _AnalyticsCache; последующие отчёты читают кэш без полного скана.
-    """
+    """Пересчитать сводку и перезаписать кэш."""
     _ensure_cache_table()
     s = analytics_summary()
     top = analytics_top_services(1)
     conn = _connect()
     cur = conn.cursor()
     cur.execute("DELETE FROM [_AnalyticsCache]")
-    for name, val in [("ВсегоЗаписей", s["total_orders"] if "total_orders" in s else s.get("total_bookings", 0)),
+    for name, val in [("ВсегоЗаписей", s["total_bookings"]),
                       ("Выручка", s["total_revenue"]),
                       ("СреднийЧек", s["avg_check"]),
                       ("ТопЗначение", top[0]["revenue"] if top else 0)]:
@@ -413,9 +370,7 @@ def refresh_analytics_cache():
 
 
 def get_cached_summary():
-    """
-    Прочитать сводку из кэша (без пересчёта); если пусто — наполнить.
-    """
+    """Сводка из кэша; если кэш пуст — сначала пересчитать."""
     _ensure_cache_table()
     rows = _fetch("SELECT [Показатель], [Значение], [Обновлено] "
                   "FROM [_AnalyticsCache]")

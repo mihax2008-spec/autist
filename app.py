@@ -2,32 +2,25 @@
 """
 Веб-приложение тату-салона «Чёрная Линия».
 
-Реализует:
-  - регистрацию и авторизацию клиентов;
-  - онлайн-запись на сеанс с автоматическим расчётом стоимости;
-  - личный кабинет клиента со списком его записей;
-  - панель администратора со всеми записями салона;
-  - страницу аналитики с отчётами по данным СУБД.
-
-Вся работа с СУБД вынесена в модуль db.py (слой доступа к данным).
+Страницы: главная с записью, личный кабинет клиента, панель администратора и
+аналитика. Работа с базой — только через db.py.
 """
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for
 from datetime import datetime
 
+import config
 import db
 
 app = Flask(__name__)
-# Секретный ключ для подписи сессионных cookie (в учебном проекте условный)
-app.secret_key = "tattoo_black_line_secret_key_123"
+app.secret_key = config.SECRET_KEY
 
-# Логин и пароль администратора салона (задаются условно, не в БД)
-ADMIN_EMAIL = "admin@blackline.ru"
-ADMIN_PASSWORD = "admin777"
+ADMIN_EMAIL = config.ADMIN_EMAIL
+ADMIN_PASSWORD = config.ADMIN_PASSWORD
 
 
 @app.route('/')
 def index():
-    """Главная страница: витрина услуг и форма онлайн-записи."""
+    """Главная: витрина услуг и форма записи."""
     if 'user_role' not in session:
         session['user_role'] = 'guest'
         session['user_name'] = 'Гость'
@@ -36,7 +29,7 @@ def index():
     masters = db.get_masters()
     user_bookings = []
 
-    # Для авторизованного клиента подтягиваем только его записи
+    # Авторизованному клиенту показываем только его записи
     if session.get('user_role') == 'client_auth':
         client_id = db.get_client_id_by_email(session.get('user_email', ''))
         if client_id is not None:
@@ -52,20 +45,19 @@ def index():
 
 @app.route('/api/login', methods=['POST'])
 def login_user():
-    """Авторизация клиента или администратора."""
+    """Вход клиента или администратора."""
     try:
         data = request.json
         email = data.get('email', '').strip()
         password = data.get('password', '').strip()
 
-        # Сначала проверяем администратора (данные условные, вне БД)
+        # Админ проверяется по данным из .env, а не в базе
         if email == ADMIN_EMAIL and password == ADMIN_PASSWORD:
             session['user_role'] = 'admin'
             session['user_name'] = 'Администратор'
             session['user_email'] = email
             return jsonify({"status": "success", "role": "admin", "redirect": "/admin"}), 200
 
-        # Затем ищем клиента в базе
         client = db.authenticate_client(email, password)
         if client:
             session['user_role'] = 'client_auth'
@@ -80,7 +72,7 @@ def login_user():
 
 @app.route('/admin')
 def admin_panel():
-    """Панель администратора: журнал записей (доступ только роли admin)."""
+    """Панель администратора с журналом записей."""
     if session.get('user_role') != 'admin':
         return "<script>alert('Доступ заблокирован!'); window.location.href='/';</script>", 403
     return render_template("admin.html", rows=db.get_all_bookings())
@@ -88,10 +80,7 @@ def admin_panel():
 
 @app.route('/analytics')
 def analytics_page():
-    """
-    Аналитическая страница: отчёты, построенные на SQL-запросах
-    (агрегаты, группировки, топ-N, подзапросы).
-    """
+    """Страница аналитики: отчёты из db.py."""
     if session.get('user_role') != 'admin':
         return "<script>alert('Доступ заблокирован!'); window.location.href='/';</script>", 403
     return render_template("analytics.html",
@@ -105,14 +94,14 @@ def analytics_page():
 
 @app.route('/logout')
 def logout():
-    """Выход из аккаунта: очистка сессии."""
+    """Выход: очистка сессии."""
     session.clear()
     return redirect(url_for('index'))
 
 
 @app.route('/api/register', methods=['POST'])
 def register_client():
-    """Регистрация нового клиента салона."""
+    """Регистрация клиента."""
     try:
         data = request.json
         fio = data.get('fio')
@@ -134,9 +123,9 @@ def register_client():
 
 @app.route('/api/book', methods=['POST'])
 def add_booking():
-    """Оформление записи на сеанс с расчётом суммы из цен СУБД."""
+    """Оформление записи, сумма берётся из цен в базе."""
     try:
-        # Запись доступна только авторизованному клиенту
+        # Записываться может только вошедший клиент
         if 'user_role' not in session or session.get('user_role') == 'guest':
             return jsonify({"status": "error", "message": "Необходимо войти в аккаунт!"}), 401
 
@@ -146,7 +135,6 @@ def add_booking():
         master_id = int(data.get('masterId', 1))
         service_id = int(data.get('serviceId', 1))
 
-        # Стоимость берём из БД по коду услуги
         prices = db.get_service_prices()
         total_sum = prices.get(service_id, 6000.0)
 

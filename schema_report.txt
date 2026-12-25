@@ -16,7 +16,7 @@
    - СуммаОплаты              CURRENCY     null=Y
    - СпособОплаты             VARCHAR      null=Y
    - СтатусЗаписи             VARCHAR      null=Y
-   UNIQUE   Index_057E7563_0A10_4505 (НомерЗаписи)
+   UNIQUE   Index_C8417B3A_8156_4B01 (НомерЗаписи)
    index    fk_Запись_1            (КодКлиента)
    index    fk_Запись_2            (КодМастера)
    index    fk_Запись_3            (КодУслуги)
@@ -33,7 +33,7 @@
    - Пароль                   VARCHAR      null=Y
    - Телефон                  VARCHAR      null=Y
    - ДатаРождения             DATETIME     null=Y
-   UNIQUE   Index_8776DE30_22F6_47B1 (КодКлиента)
+   UNIQUE   Index_FE8DC6D8_A4EE_45B1 (КодКлиента)
    UNIQUE   uq_pochta              (Почта)
    строк: 8
 
@@ -44,7 +44,7 @@
    - Телефон                  VARCHAR      null=Y
    - ГрафикРаботы             VARCHAR      null=Y
    - СтажЛет                  INTEGER      null=Y
-   UNIQUE   Index_4994EE52_C96C_4814 (КодМастера)
+   UNIQUE   Index_BFF980C5_0888_45C9 (КодМастера)
    index    ix_master_spec         (Специализация)
    строк: 5
 
@@ -55,6 +55,6 @@
    - Категория                VARCHAR      null=Y
    - Цена                     CURRENCY     null=Y
    - ДлительностьМинут        INTEGER      null=Y
-   UNIQUE   Index_FF967B63_6AD9_494A (КодУслуги)
+   UNIQUE   Index_4BD8C683_FC63_46B5 (КодУслуги)
    index    ix_service_name        (Название)
    строк: 7

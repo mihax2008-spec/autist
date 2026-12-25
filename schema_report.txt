@@ -1,0 +1,60 @@
+СНИМОК СХЕМЫ БАЗЫ ДАННЫХ
+============================================================
+
+Таблица: _SchemaInfo
+   - Версия                   VARCHAR      null=Y
+   - ДатаСоздания             DATETIME     null=Y
+   строк: 1
+
+Таблица: Запись
+   - НомерЗаписи              COUNTER      null=N
+   - КодКлиента               INTEGER      null=Y
+   - КодМастера               INTEGER      null=Y
+   - КодУслуги                INTEGER      null=Y
+   - ДатаСеанса               DATETIME     null=Y
+   - ВремяСеанса              VARCHAR      null=Y
+   - СуммаОплаты              CURRENCY     null=Y
+   - СпособОплаты             VARCHAR      null=Y
+   - СтатусЗаписи             VARCHAR      null=Y
+   UNIQUE   Index_057E7563_0A10_4505 (НомерЗаписи)
+   index    fk_Запись_1            (КодКлиента)
+   index    fk_Запись_2            (КодМастера)
+   index    fk_Запись_3            (КодУслуги)
+   index    ix_zapis_client        (КодКлиента)
+   index    ix_zapis_date          (ДатаСеанса)
+   index    ix_zapis_master        (КодМастера)
+   index    ix_zapis_service       (КодУслуги)
+   строк: 10
+
+Таблица: Клиент
+   - КодКлиента               COUNTER      null=N
+   - ФИО                      VARCHAR      null=Y
+   - Почта                    VARCHAR      null=Y
+   - Пароль                   VARCHAR      null=Y
+   - Телефон                  VARCHAR      null=Y
+   - ДатаРождения             DATETIME     null=Y
+   UNIQUE   Index_8776DE30_22F6_47B1 (КодКлиента)
+   UNIQUE   uq_pochta              (Почта)
+   строк: 8
+
+Таблица: Мастер
+   - КодМастера               COUNTER      null=N
+   - ФИО                      VARCHAR      null=Y
+   - Специализация            VARCHAR      null=Y
+   - Телефон                  VARCHAR      null=Y
+   - ГрафикРаботы             VARCHAR      null=Y
+   - СтажЛет                  INTEGER      null=Y
+   UNIQUE   Index_4994EE52_C96C_4814 (КодМастера)
+   index    ix_master_spec         (Специализация)
+   строк: 5
+
+Таблица: Услуга
+   - КодУслуги                COUNTER      null=N
+   - Название                 VARCHAR      null=Y
+   - Описание                 VARCHAR      null=Y
+   - Категория                VARCHAR      null=Y
+   - Цена                     CURRENCY     null=Y
+   - ДлительностьМинут        INTEGER      null=Y
+   UNIQUE   Index_FF967B63_6AD9_494A (КодУслуги)
+   index    ix_service_name        (Название)
+   строк: 7
